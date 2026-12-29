@@ -1,9 +1,13 @@
-﻿using System.Reflection;
+﻿using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
 
 namespace EventForging;
 
 internal static class EventApplierActionsExtractor
 {
+    private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<Type, EventApplierAction>> _eventApplierActionsByAggregateType = new();
+
     public static IReadOnlyDictionary<Type, EventApplierAction> Extract(object extractionSource)
     {
         var extractionSourceType = extractionSource.GetType();
@@ -17,7 +21,12 @@ internal static class EventApplierActionsExtractor
             extractionSourceType = extractionSourceType.BaseType;
         }
 
-        var applyMethods = extractionSourceType!
+        return _eventApplierActionsByAggregateType.GetOrAdd(extractionSourceType!, ExtractForType);
+    }
+
+    private static IReadOnlyDictionary<Type, EventApplierAction> ExtractForType(Type aggregateType)
+    {
+        var applyMethods = aggregateType
             .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
             .Where(m => m.Name == "Apply");
 
@@ -35,9 +44,21 @@ internal static class EventApplierActionsExtractor
 
             var prm = parameters[0];
 
-            extractedApplyDelegates.Add(prm.ParameterType, evt => m.Invoke(extractionSource, new[] { evt, }));
+            extractedApplyDelegates.Add(prm.ParameterType, CompileApplyMethodCall(m, prm.ParameterType));
         }
 
         return extractedApplyDelegates;
+    }
+
+    private static EventApplierAction CompileApplyMethodCall(MethodInfo applyMethod, Type eventType)
+    {
+        var target = Expression.Parameter(typeof(object), "target");
+        var @event = Expression.Parameter(typeof(object), "event");
+        var applyMethodCall = Expression.Call(
+            Expression.Convert(target, applyMethod.DeclaringType!),
+            applyMethod,
+            Expression.Convert(@event, eventType));
+
+        return Expression.Lambda<EventApplierAction>(applyMethodCall, target, @event).Compile();
     }
 }

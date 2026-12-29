@@ -40,6 +40,16 @@ public class aggregate_tests
     }
 
     [Fact]
+    public void given_an_aggregate_with_throwing_apply_method_when_execute_an_operation_then_original_exception_thrown()
+    {
+        var a = new ThrowingApplyMethodAggregate();
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            a.DoSomething();
+        });
+    }
+    [Fact]
     public void aggregate_cannot_be_sealed_to_be_able_to_be_created()
     {
         var ex = Assert.Throws<EventForgingException>(() =>
