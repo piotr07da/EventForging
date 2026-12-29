@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 
 namespace EventForging.Serialization;
@@ -9,6 +10,7 @@ public sealed class JsonEventSerializer : IEventSerializer
 
     private readonly IEventForgingSerializationConfiguration _serializationConfiguration;
     private readonly IJsonSerializerOptionsProvider _serializerOptionsProvider;
+    private readonly ConcurrentDictionary<string, Type> _eventTypesByName = new();
 
     public JsonEventSerializer(IEventForgingSerializationConfiguration serializationConfiguration, IJsonSerializerOptionsProvider serializerOptionsProvider)
     {
@@ -42,8 +44,15 @@ public sealed class JsonEventSerializer : IEventSerializer
 
     public object DeserializeFromBytes(string eventName, byte[] serializedEventData)
     {
-        var jsonSerializedEventData = Encoding.UTF8.GetString(serializedEventData);
-        return DeserializeFromString(eventName, jsonSerializedEventData);
+        var eventType = TryGetEventType(eventName);
+        try
+        {
+            return JsonSerializer.Deserialize(serializedEventData, eventType, SerializerOptions)!;
+        }
+        catch (Exception ex)
+        {
+            throw CreateDeserializationException(eventType, Encoding.UTF8.GetString(serializedEventData), ex);
+        }
     }
 
     public object DeserializeFromString(string eventName, string serializedEventData)
@@ -61,8 +70,13 @@ public sealed class JsonEventSerializer : IEventSerializer
         }
         catch (Exception ex)
         {
-            throw new EventForgingException($"Cannot deserialize event of type '{eventType.FullName}' from the following string:{Environment.NewLine}{jsonSerializedEventData}{Environment.NewLine}Please, create a unit test and check if the '{eventType.FullName}' type is possible to be deserialized from the specified json using System.Text.Json.JsonSerializer.", ex);
+            throw CreateDeserializationException(eventType, jsonSerializedEventData, ex);
         }
+    }
+
+    private static EventForgingException CreateDeserializationException(Type eventType, string jsonSerializedEventData, Exception innerException)
+    {
+        return new EventForgingException($"Cannot deserialize event of type '{eventType.FullName}' from the following string:{Environment.NewLine}{jsonSerializedEventData}{Environment.NewLine}Please, create a unit test and check if the '{eventType.FullName}' type is possible to be deserialized from the specified json using System.Text.Json.JsonSerializer.", innerException);
     }
 
     private string GetEventName(Type eventType)
@@ -81,6 +95,11 @@ public sealed class JsonEventSerializer : IEventSerializer
     }
 
     private Type TryGetEventType(string eventName)
+    {
+        return _eventTypesByName.GetOrAdd(eventName, ResolveEventType);
+    }
+
+    private Type ResolveEventType(string eventName)
     {
         var mappers = _serializationConfiguration.EventTypeNameMappers;
         foreach (var mapper in mappers)

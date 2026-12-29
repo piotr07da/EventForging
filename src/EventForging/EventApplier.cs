@@ -21,7 +21,7 @@ internal sealed class EventApplier
             return;
         }
 
-        eventApplier(@event);
+        eventApplier(_target, @event);
     }
 
     private void Register(object target)

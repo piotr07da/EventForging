@@ -1,10 +1,12 @@
-﻿using System.Reflection;
+﻿using System.Collections.Concurrent;
+using System.Reflection;
 
 namespace EventForging.Serialization;
 
 public class DefaultEventTypeNameMapper : IEventTypeNameMapper
 {
     private readonly Assembly[] _assemblies;
+    private readonly ConcurrentDictionary<string, Type?> _typesByEventName = new();
 
     public DefaultEventTypeNameMapper(params Assembly[] assemblies)
     {
@@ -16,6 +18,11 @@ public class DefaultEventTypeNameMapper : IEventTypeNameMapper
     }
 
     public Type? TryGetType(string eventName)
+    {
+        return _typesByEventName.GetOrAdd(eventName, FindType);
+    }
+
+    private Type? FindType(string eventName)
     {
         foreach (var assembly in _assemblies)
         {
